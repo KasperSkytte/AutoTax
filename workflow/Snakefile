@@ -1,0 +1,28 @@
+# AutoTax as a Snakemake workflow. Generates Full-length 16S rRNA Amplicon Sequence
+# Variants (FLASVs) from full-length 16S rRNA gene sequences and de novo taxonomy.
+# Each rule runs the exact same commands as the corresponding function in autotax.bash,
+# and the R code in workflow/scripts/ is extracted verbatim from autotax.bash.
+from snakemake.utils import min_version
+
+min_version("8.0")
+
+
+configfile: "config/config.yaml"
+
+
+include: "rules/common.smk"
+
+
+container: config["container"]
+
+
+include: "rules/flasvs.smk"
+include: "rules/taxonomy.smk"
+
+
+rule all:
+    input:
+        rules.merge_taxonomy.output,
+        rules.copy_flasvs.output,
+        rules.flasvdb_add.output.allnew if config["flasvdb"] else [],
+    default_target: True

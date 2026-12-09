@@ -1,0 +1,5 @@
+# Default workflow profile, automatically used by Snakemake (disable with --workflow-profile none).
+# All software is provided by the AutoTax container (see "container" in config/config.yaml).
+# Use "--sdm none" instead to use software already available in $PATH.
+software-deployment-method: apptainer
+rerun-incomplete: true

@@ -19,3 +19,9 @@ temp/
 output/
 
 autotax_log.txt
+
+# snakemake
+.snakemake/
+logs/
+test/snakemake_run/
+efficiency_report_*.csv

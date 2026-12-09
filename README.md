@@ -12,6 +12,12 @@ Table of Contents
 * [Environment variables](#environment-variables)
 * [Usage](#usage)
    * [Customization](#customization)
+* [Running AutoTax as a Snakemake workflow](#running-autotax-as-a-snakemake-workflow)
+   * [Requirements](#requirements)
+   * [Configuration](#configuration)
+   * [Usage](#usage-1)
+   * [Resource requirements](#resource-requirements)
+   * [Snakemake unit tests](#snakemake-unit-tests)
 * [Running AutoTax from a container (recommended)](#running-autotax-from-a-container-recommended)
    * [Running getsilvadb.sh through a container](#running-getsilvadbsh-through-a-container)
    * [Important notes when running AutoTax through a container](#important-notes-when-running-autotax-through-a-container)
@@ -91,7 +97,7 @@ Before running *AutoTax* it's important to set a few options and filepaths to th
 - `typestrains_udb`: Path to the typestrains database file in `.udb` format
 - `denovo_prefix`: A character string which will be the prefix for de novo taxonomy, resulting in e.g. `denovo_s_23` if set to `denovo` (default)
 - `denoise_minsize`: The minimum abundance of each unique input sequence. Input sequences with lower abundance than this threshold will be discarded. Passed on directly to [UNOISE3](https://drive5.com/usearch/manual/cmd_unoise3.html) during the denoise step. Set this to `1` to skip denoising, e.g. if input sequences are already pre-processed, or output from a previous autotax run etc, in which case the pipeline will fail due to 0 sequences output from this step.
-- `usearch_global_threads`: Any `usearch_global` command will be split into smaller separate jobs using GNU parallel as the multithreading implementation in usearch does not scale linearly. It's much faster to run many smaller jobs. This sets the max number of threads each parallel command will use. Increase this if you lack memory.
+- `usearch_global_jobsize`: Any `usearch_global` command will be split into smaller separate jobs using GNU parallel as the multithreading implementation in usearch does not scale linearly. It's much faster to run many smaller jobs. This sets the max number of threads each parallel command will use. Increase this if you lack memory.
 
 # Usage
 Make sure the script is executable with `chmod +x autotax.bash`. 
@@ -120,6 +126,75 @@ The main output files can then be found in the `output/` folder and all intermed
 
 ## Customization
 The `autotax.bash` script essentially consists of individual functions that can be used independently. This is what makes it possible to run unit tests on a BASH script, but it also makes it possible to source the individual functions manually from another script to create custom workflows or resuming from a previous run. Simply adding `. autotax.bash` to the script won't run autotax, but will load the functions.
+
+# Running AutoTax as a Snakemake workflow
+AutoTax is also implemented as a [Snakemake](https://snakemake.readthedocs.io/) workflow under `workflow/`. Each step is a separate rule running the exact same commands as the corresponding function in `autotax.bash` (the R code in `workflow/scripts/` is extracted verbatim from `autotax.bash`), and the results are identical. The advantages over `autotax.bash` are that an interrupted run can be resumed, and that each step can be submitted as a separate SLURM job with the resources it needs (cluster mode).
+
+## Requirements
+Snakemake 8+ and [Apptainer](https://apptainer.org/) are required. All other software is provided by the AutoTax container (`container` in `config/config.yaml`), which is pulled automatically. To install Snakemake (and the SLURM executor plugin) create a conda environment from `environment.yml`:
+```
+conda env create -n autotax -f environment.yml
+conda activate autotax
+```
+
+The [required database files](#required-database-files) can be generated with `getsilvadb.sh`, see [Running getsilvadb.sh through a container](#running-getsilvadbsh-through-a-container).
+
+## Configuration
+Adjust `config/config.yaml`, which contains the same options as `autotax.bash`, as well as the [environment variables](#environment-variables):
+
+| `config.yaml` | `autotax.bash` | Description |
+|---|---|---|
+| `input` | `-i` | Input FASTA file with full length 16S sequences |
+| `flasvdb` | `-d` | FASTA file with previously processed FLASVs (empty to disable) |
+| `cluster` | `-c` | Cluster FLASVs at 99%, chimera filter, and add them on top (`true`/`false`) |
+| `max_threads` | `-t` | Max number of threads for multithreaded steps |
+| `silva_db`, `silva_udb`, `typestrains_udb` | env. vars. | Paths to the database files |
+| `denovo_prefix`, `denoise_minsize`, `usearch_global_jobsize`, `maxrejects` | env. vars. | See [Environment variables](#environment-variables) |
+| `tmp_dir`, `output_dir`, `log_dir` | | Folders for intermediate files (`temp/`), results (`output/`), and logs+benchmarks |
+
+Any option can also be set on the command line, fx `snakemake --config input=mydata.fa cluster=True`. As with `autotax.bash`, a single file with "replacement" in the name in the working directory is used to replace taxa names (see `replacements.txt`). The directories of the input and database files are mounted into the container automatically, so absolute paths work fine.
+
+## Usage
+Run the workflow from the root of the repository with fx 32 cores:
+```
+snakemake --cores 32
+```
+A dry run (`snakemake -n`) lists the steps to be run. Output files are the same as with `autotax.bash`, ie. in `output/` and `temp/`. Log files and benchmarks (runtime and memory usage) of each step are written to `logs/`.
+
+On a SLURM cluster (fx the [AAU BioCloud](https://cmc-aau.github.io/biocloud-docs/guides/snakemake/biocloud/)) either run the whole workflow within a single job by submitting `slurm_submit.sbatch`, or in cluster mode with `slurm_submit_cluster.sbatch`, where each step is submitted as a separate SLURM job with the resources it needs:
+```
+sbatch slurm_submit_cluster.sbatch
+```
+
+## Resource requirements
+The memory (`mem_mb`) and time (`runtime`, minutes) requirements of each step are calculated from the size of the input data and database files, see `workflow/rules/common.smk` and the `resources` of each rule. They were obtained by benchmarking each step on inputs of varying size, and are increased by a factor of the attempt number when a job fails, so use `--retries` in cluster mode to resubmit jobs that run out of memory or time with more resources (as in `slurm_submit_cluster.sbatch`). The estimates can be overridden with fx `--set-resources search_taxdb:mem_mb=40000 denoise:runtime=48h` (always give `runtime` with a unit on the command line, a plain number is interpreted as seconds).
+
+The table below shows what determines the memory and runtime of each step, with measured examples (under SLURM, 32 threads, SILVA 138.1 with a 3.4 GB `.udb` and 0.5 GB `.arb` file) from the MiDAS 4 dataset of 5.2 million full-length 16S sequences (7.3 GB), which results in 2.9 million unique sequences (of which 233,514 seen at least twice) and 80,557 FLASVs:
+
+| Step (rule) | Memory scales with | Runtime scales with | MiDAS 4: memory, runtime |
+|---|---|---|---|
+| `orient` | SILVA `.udb` size | input size | 5.2 GB, 22 min |
+| `derep` | input size | input size | 11 GB, 5 min |
+| `denoise` | input size + uniques seen at least `denoise_minsize` times | (uniques seen at least `denoise_minsize` times)^2 | 6.6 GB, 28 h |
+| `find_longest` | input size | input size | 0.6 GB, 2 min |
+| `otu_cluster`, `otu_chimeras`, `otu_filter_chimeras` (`-c`) | input size | input size^2 | |
+| `otu_add`, `flasvdb_add` (`-c`, `-d`) | threads x input size | input size x database size | |
+| `sina_align` | SILVA `.arb` size + threads + number of FLASVs | number of FLASVs | 13.2 GB, 20 min |
+| `trim_strip_alignment`, `sort_flasvs` | input size | input size | 3.5 GB, 1 min |
+| `search_taxdb` (SILVA) | SILVA `.udb` size x parallel processes x log(FLASVs per process) | number of FLASVs | SILVA_SEARCH_RESULT |
+| `search_taxdb` (typestrains) | typestrains `.udb` size | number of FLASVs | 0.7 GB, 1.9 h |
+| `cluster_denovo` | input size | input size^2 (fewer clusters at lower ranks) | 0.4 GB, 6 h (species) to 1 min (phylum) |
+| `merge_taxonomy` | input size | input size | |
+
+By far the most memory is used when searching the SILVA database (`search_taxdb`). The input is split into `max_threads / usearch_global_jobsize` files that are searched in parallel by separate `usearch_global` processes (at most that many, and never one per sequence). Each process loads the database into memory, which then keeps growing with the number of queries searched: from 3.4 GB to ~19 GB after 3,000 queries, and an estimated ~40 GB after 40,000 queries. This also applies to `autotax.bash`. For large datasets like MiDAS 4 use `usearch_global_jobsize` equal to `max_threads` to run a single process at a time (the input is then split into 2 files searched one after the other), otherwise fx 3 processes require ~110 GB of memory. The result is identical regardless of `usearch_global_jobsize`. Memory measured by SLURM (cgroups) also includes the page cache from reading and writing files, which is included in the estimates.
+
+Note that SINA creates an index file (`.sidx`) next to the `.arb` file the first time it is used, so the database folder must be writable.
+
+## Snakemake unit tests
+The unit tests in `tests_snakemake.bats` correspond to those in `tests.bats`: each step (rule) is run separately on the input files from the verified run and the result is compared to it. Additionally the full workflow is run and compared to the verified run as well as the output of `mergeTaxonomy` from `autotax.bash`, both locally and in cluster mode if SLURM is available. Run from the root of the repository with [BATS](https://github.com/bats-core/bats-core) (included in `environment.yml`), using the same environment variables for the database paths as `autotax.bash`:
+```
+bats -t tests_snakemake.bats
+```
 
 # Running AutoTax from a container (recommended)
 To run AutoTax through a docker container first install [Docker Engine - Community](https://docs.docker.com/install/linux/docker-ce/ubuntu/) as described there. A prebuilt image `autotax` based on Ubuntu Linux 20.04 with all the required software and dependencies preinstalled (exact versions that are tested and working as intended) is provided with:
