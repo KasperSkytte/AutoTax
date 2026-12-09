@@ -1,0 +1,44 @@
+# Settings for the AutoTax Snakemake workflow. They correspond to the options and
+# environment variables of autotax.bash, see config/README.md for details.
+# How things are run (cores, executor, resources) is set on the command line instead.
+
+# Input FASTA file with full-length 16S rRNA gene sequences (autotax.bash -i)
+input: "test/example_data/5k_fSSUs.fa"
+
+# Optional FASTA file with previously processed FLASVs (autotax.bash -d).
+# New FLASVs are appended to these and de novo taxonomy is rerun. Leave empty to disable.
+flasvdb: ""
+
+# Cluster FLASVs at 99% identity, chimera filter the clusters and add them on top (autotax.bash -c)
+cluster: false
+
+# Reference databases, generate with getsilvadb.sh
+silva_db: "refdatabases/SILVA_138.1_SSURef_NR99_12_06_20_opt.arb"
+silva_udb: "refdatabases/SILVA_138.1_SSURef_NR99_tax_silva.udb"
+typestrains_udb: "refdatabases/SILVA_138.1_SSURef_NR99_tax_silva_typestrains.udb"
+
+# De novo taxonomy prefix, results will be in the format "prefix_g_123"
+denovo_prefix: "denovo"
+
+# UNOISE3 minsize
+denoise_minsize: 2
+
+# Number of threads for each parallel usearch_global process when searching the
+# SILVA and typestrains databases. The number of parallel processes is max_threads / usearch_global_jobsize.
+# Each process needs a lot of memory (~20-40 GB for SILVA with thousands of FLASVs), so for large
+# datasets set this to max_threads to run a single process. Does not affect the result.
+usearch_global_jobsize: 5
+
+# maxrejects setting for usearch commands
+maxrejects: "0"
+
+# Max number of threads for multithreaded rules (capped at --cores when running locally)
+max_threads: 32
+
+# Output folders. tmp_dir and output_dir correspond to temp/ and output/ of autotax.bash
+tmp_dir: "temp"
+output_dir: "output"
+log_dir: "logs"
+
+# Container with all required software (identical to running autotax.bash through docker/apptainer)
+container: "docker://ghcr.io/kasperskytte/autotax@sha256:2fdc456ae39dea9fd3781694f909f843b9c8bcde7d065bf2c991395d1a64b925"

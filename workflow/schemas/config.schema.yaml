@@ -1,0 +1,58 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+description: AutoTax workflow configuration
+type: object
+properties:
+  input:
+    type: string
+    minLength: 1
+  flasvdb:
+    type: string
+    default: ""
+  cluster:
+    type: boolean
+    default: false
+  silva_db:
+    type: string
+    minLength: 1
+  silva_udb:
+    type: string
+    minLength: 1
+  typestrains_udb:
+    type: string
+    minLength: 1
+  denovo_prefix:
+    type: string
+    minLength: 1
+    default: "denovo"
+  denoise_minsize:
+    type: integer
+    minimum: 1
+    default: 2
+  usearch_global_jobsize:
+    type: integer
+    minimum: 1
+    default: 5
+  maxrejects:
+    type: [string, integer]
+    default: "0"
+  max_threads:
+    type: integer
+    minimum: 1
+    default: 32
+  tmp_dir:
+    type: string
+    default: "temp"
+  output_dir:
+    type: string
+    default: "output"
+  log_dir:
+    type: string
+    default: "logs"
+  container:
+    type: string
+required:
+  - input
+  - silva_db
+  - silva_udb
+  - typestrains_udb
+  - container
